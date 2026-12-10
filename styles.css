@@ -135,7 +135,6 @@ body.edit-mode .number-row {
 }
 
 #results-container {
-  margin: 0 auto;
   display: flex;
   flex-direction: column;
   /* Pas de justify-content: flex-end : le débordement partirait vers le haut,
@@ -143,17 +142,14 @@ body.edit-mode .number-row {
      colle les tirages en bas tout en gardant la scrollbar. */
   justify-content: flex-start;
   gap: 0; /* Suppression de l'espace entre les tirages */
-  width: 100%;
-  max-width: 600px;
-  /* Prend toute la hauteur restante entre la grille et la saisie */
+  /* Prend toute la largeur restante à droite des mises, et défile */
   flex: 1 1 auto;
-  min-height: 0;
+  min-width: 0;
   overflow-y: auto;
   background: rgba(0, 0, 0, 0.3);
   padding: 10px;
   border-radius: 10px;
   border: 1px solid #c4a128;
-  margin-bottom: 10px;
   scroll-behavior: smooth; /* Ajout d'une propriété pour scroller automatiquement vers le bas */
 }
 
@@ -161,47 +157,70 @@ body.edit-mode .number-row {
   margin-top: auto;
 }
 
-/* Grille des 36 numéros dans l'ordre du cylindre, hauteur fixe */
-:root {
-  --closed-height: 114px;
+/* Tirages à droite, numéros + mises à gauche : prend toute la hauteur
+   entre le haut de l'écran et la saisie */
+#board {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  max-width: 700px;
+  margin: 0 auto 10px;
 }
 
-#closed-grid {
+/* Les 37 numéros en ordre croissant et leurs mises : toujours visibles,
+   les 37 lignes se partagent la hauteur sans défilement */
+#stakes {
+  flex: 0 0 84px;
   display: grid;
-  grid-template-columns: repeat(12, 1fr);
-  grid-template-rows: repeat(3, 1fr);
-  gap: 4px;
-  width: 100%;
-  max-width: 600px;
-  height: var(--closed-height);
-  margin: 0 auto 10px;
-  padding: 6px;
-  background: #0d0d0d; /* Opaque : les tirages ne doivent pas transparaître */
+  grid-template-rows: repeat(37, 1fr);
+  gap: 1px;
+  padding: 4px;
+  background: #0d0d0d;
   border: 1px solid #c4a128;
   border-radius: 10px;
-  flex-shrink: 0;
-  /* Reste en haut même si la page défile (clavier mobile ouvert, etc.) */
-  position: sticky;
-  top: 0;
-  z-index: 10;
+  font-size: clamp(9px, 1.7dvh, 15px);
 }
 
-.wheel-cell {
+.stake-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 2px;
+  align-items: center;
+  min-height: 0;
+  border-radius: 3px;
+  text-align: center;
+  line-height: 1;
+}
+
+.stake-number {
+  font-weight: 600;
+  color: #ddd;
+}
+
+.stake-number,
+.stake-count {
   display: flex;
   justify-content: center;
   align-items: center;
-  border-radius: 4px;
-  font-size: 16px;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.2);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  height: 100%;
+  border-radius: 3px;
 }
 
-/* Numéro fermé : allumé, avec sa couleur */
-.wheel-cell.closed {
+.stake-count {
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.2);
+}
+
+/* Numéro à jouer : seul le numéro est doré, la mise reste en blanc */
+.stake-row.active .stake-number {
+  background: #c4a128;
+  color: #000;
+}
+
+.stake-row.active .stake-count {
   color: #fff;
-  font-weight: bold;
-  border: 2px solid #c4a128;
 }
 
 /* Style de la scrollbar */
@@ -252,6 +271,7 @@ body.edit-mode .number-row {
   height: 45px; /* Augmentation de la hauteur */
   line-height: 45px; /* Alignement vertical */
   font-size: 20px; /* Taille de police plus grande */
+  flex-shrink: 0;
   border-radius: 50%;
   font-weight: 800;
   color: #000;
@@ -263,8 +283,8 @@ body.edit-mode .number-row {
   background-color: #fff;
 }
 
-/* Les 8 cases de zone se partagent la largeur : couleur seule, plus le
-   score pendant une série et le nom du secteur pour les tiers */
+/* Les 4 cases de zone se partagent la largeur : couleur seule, plus le
+   nom du secteur pour les tiers */
 .info-box {
   flex: 1 1 0;
   min-width: 0;
@@ -283,38 +303,6 @@ body.edit-mode .number-row {
   text-overflow: ellipsis;
 }
 
-/* Rouge / Noir */
-.rouge {
-  background-color: #ff0000;
-}
-.noir {
-  background-color: #000;
-}
-/* Pair / Impair : bleu distinct du bleu moyen des colonnes */
-.pair {
-  background-color: #ffff00;
-  color: #000;
-}
-.impair {
-  background-color: #2962ff;
-}
-/* Manque / Passe */
-.manque {
-  background-color: #00a33a;
-}
-.passe {
-  background-color: #7b4a2a;
-}
-/* Dominante : bordure dorée bien visible, même sur le noir */
-.info-box.dominante {
-  border: 3px solid #ffd700;
-  box-shadow: 0 0 6px 1px rgba(255, 215, 0, 0.8);
-}
-/* Le 0 sur le tapis */
-.zero {
-  background-color: #ff00ff;
-  color: #000;
-}
 /* Colonnes du tapis : 1-12 / 13-24 / 25-36 */
 .colonne-1 {
   background-color: #c5d9f1;
@@ -335,7 +323,7 @@ body.edit-mode .number-row {
 .ligne-3 {
   background-color: #4f6228;
 }
-/* Scores en noir sur les teintes claires des colonnes et lignes */
+/* Texte en noir sur les teintes claires des colonnes et lignes */
 .colonne-1,
 .colonne-2,
 .ligne-1,
@@ -365,79 +353,10 @@ body.edit-mode .number-row {
 .t2-clair {
   background-color: #ffc896;
 }
-/* Largeur fixe : les cases de zone restent alignées d'une ligne à l'autre */
-.last-seen {
-  flex: 0 0 96px;
-  padding: 0 4px;
-  font-size: 13px;
-  font-weight: 500;
-  text-transform: uppercase;
-  color: white;
-  background: linear-gradient(145deg, #455a64, #37474f);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.results-grid {
-  display: grid;
-  grid-template-columns: repeat(10, 1fr);
-  gap: 5px;
-  margin-bottom: 20px;
-}
-
-.number-cell {
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 5px;
-  font-weight: bold;
-  background-color: #f0f0f0;
-  aspect-ratio: 1;
-  font-size: 14px;
-  border: 1px solid #ccc;
-  border-radius: 4px;
-  background-color: #fff;
-}
-
-.alternance-indicator {
-  font-size: 14px;
-  color: #333;
-  background-color: #fff;
-  border: 1px solid #ddd;
-  padding: 2px;
-}
-
-.alternance {
-  min-width: 40px;
-}
 
 @media screen and (max-width: 480px) {
-  :root {
-    --closed-height: 96px;
-  }
-
   body {
     padding: 5px;
-  }
-
-  #closed-grid {
-    gap: 3px;
-    padding: 4px;
-  }
-
-  .wheel-cell {
-    font-size: 13px;
-  }
-
-  #results-container {
-    grid-template-columns: repeat(auto-fill, minmax(35px, 1fr));
-    gap: 3px;
-    padding: 5px;
-  }
-
-  .number-cell {
-    font-size: 12px;
   }
 
   /* Ligne 1 : ✎ + saisie, ligne 2 : Ajouter (ou Tout effacer) */
@@ -458,7 +377,22 @@ body.edit-mode .number-row {
     gap: 4px;
   }
 
-  /* Pas de largeur minimale : 8 cases + "tours" doivent tenir sous 400 px */
+  #board {
+    gap: 5px;
+    margin-bottom: 5px;
+  }
+
+  #results-container {
+    padding: 5px;
+  }
+
+  #stakes {
+    flex-basis: 64px;
+    padding: 2px;
+    border-radius: 6px;
+  }
+
+  /* Pas de largeur minimale : les cases doivent tenir à côté des mises */
   .info-box {
     height: 26px;
     line-height: 24px;
@@ -467,8 +401,9 @@ body.edit-mode .number-row {
     border-radius: 3px;
   }
 
+  /* 4 cases seulement : les libellés des tiers ont la place d'être lisibles */
   .tiers {
-    font-size: 8px;
+    font-size: 10px;
     letter-spacing: -0.3px;
   }
 
@@ -479,11 +414,5 @@ body.edit-mode .number-row {
     line-height: 30px;
     font-size: 18px;
     min-width: 30px; /* Assure une taille minimale */
-  }
-
-  .last-seen {
-    flex-basis: 54px;
-    font-size: 9px;
-    padding: 0 2px;
   }
 }
