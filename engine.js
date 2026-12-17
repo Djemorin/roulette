@@ -1,9 +1,5 @@
 // Moteur des quatre événements (séries de séries, alternances, dominantes,
 // répétitions) sur les quatre familles (colonne, ligne, tiers 1, tiers 2).
-// Spécification : docs/point-jp-2026-12-09.txt, ses réponses, et
-// docs/questions-jp-2026-12-10.txt ; cas réglés par défaut :
-// docs/a-transmettre-jp.txt.
-//
 // Pur calcul, sans DOM : chargé par index.html avant script.js, et par Node
 // pour les tests (module.exports en bas de fichier).
 //
@@ -155,7 +151,6 @@ function newDominanceState() {
 
 // Jeu joué qui perd ou s'arrête : on passe sur une dominante active qui a
 // gagné sur ce tirage, sinon (s'il s'est arrêté) sur la plus récente active
-// (docs/a-transmettre-jp.txt, points 3 et 4)
 function pickByRecency(candidates) {
   return candidates.reduce((best, c) => (best === null || c.actT > best.actT ? c : best), null);
 }
