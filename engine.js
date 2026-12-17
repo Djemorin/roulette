@@ -56,14 +56,12 @@ function partner(pair, v) {
   return pair[0] === v ? pair[1] : pair[0];
 }
 
-function isPair(pair, a, b) {
-  return a !== b && pair.includes(a) && pair.includes(b);
-}
-
 // --- Séries de séries ---
 // Déclenchement dès qu'une configuration est complète ; on joue la
-// répétition du dernier tirage ; arrêt après deux -1, pas de reprise.
-const SERIES_CONFIGS = [[4, 2], [2, 4], [3, 3], [2, 2, 2], [2, 3, 2], [3, 2, 2], [5]];
+// répétition du dernier tirage ; arrêt après deux -1.
+// Reprise : un bloc de 2 sur le 1er ou le 2e tirage après l'arrêt (après
+// deux ou trois -1) ; sinon abandon. Un déclenchement passe avant.
+const SERIES_CONFIGS = [[2, 2, 2], [2, 3, 2], [3, 2, 2]];
 
 function stepSeries(s, ctx) {
   const { v, blocks } = ctx;
@@ -71,87 +69,54 @@ function stepSeries(s, ctx) {
   if (s.active) {
     result = v === s.bet ? 2 : -1;
     if (result > 0) s.neg = 0;
-    else if (++s.neg === 2) s.active = false;
+    else if (++s.neg === 2) Object.assign(s, { active: false, wait: 0 });
     s.bet = v;
+  } else if (s.wait !== null) {
+    s.wait++;
+    if (blocks[blocks.length - 1].len === 2) Object.assign(s, { active: true, neg: 0, bet: v, wait: null });
+    else if (s.wait === 2) s.wait = null;
   }
   if (!s.active && SERIES_CONFIGS.some((c) => endsWithLengths(blocks, c))) {
-    Object.assign(s, { active: true, neg: 0, bet: v });
+    Object.assign(s, { active: true, neg: 0, bet: v, wait: null });
   }
   return { result, bet: s.active ? s.bet : null };
 }
 
 // --- Alternances ---
-// Déclenchement sur 4 blocs de 1 ou 2 tirages, deux valeurs, sauf 2-2-2-2.
+// Déclenchement sur les 6 derniers blocs : chacun de 1 ou 2 tirages, deux
+// valeurs qui alternent, pas tous de 2.
 // On joue le partenaire, dans la paire, de la valeur du bloc en cours. Une
 // 3e valeur forme une nouvelle paire avec le bloc précédent (la bascule).
-// Après la reprise d'un 2-2 (cas « tout de suite »), la paire reste celle
-// de la reprise (docs/a-transmettre-jp.txt, point 2).
+// Arrêt après deux -1, pas de reprise ; un nouveau déclenchement est
+// possible dès le tirage de l'arrêt.
+const ALTERNANCE_BLOCKS = 6;
 
 function alternanceTrigger(blocks) {
-  if (blocks.length < 4) return null;
-  const [b0, b1, b2, b3] = blocks.slice(-4);
-  const lens = [b0.len, b1.len, b2.len, b3.len];
-  if (lens.some((l) => l > 2) || lens.every((l) => l === 2)) return null;
-  if (b0.v !== b2.v || b1.v !== b3.v) return null;
-  return [b2.v, b3.v];
-}
-
-function activateAlternance(a, pair, v) {
-  Object.assign(a, { mode: "active", pair, trigPair: pair, neg: 0, bet: partner(pair, v) });
+  const n = ALTERNANCE_BLOCKS;
+  if (blocks.length < n) return null;
+  const tail = blocks.slice(-n);
+  if (tail.some((b) => b.len > 2) || tail.every((b) => b.len === 2)) return null;
+  for (let i = 2; i < n; i++) if (tail[i].v !== tail[i - 2].v) return null;
+  return [tail[n - 2].v, tail[n - 1].v];
 }
 
 function stepAlternance(a, ctx) {
   const { v, t, hist, blocks } = ctx;
   let result = null;
 
-  if (a.mode === "active") {
-    const bet = a.bet;
-    const pairBefore = a.pair;
-    result = v === bet ? 2 : -1;
+  if (a.active) {
+    result = v === a.bet ? 2 : -1;
     if (!a.pair.includes(v)) a.pair = [hist[t - 1], v];
     a.bet = partner(a.pair, v);
-    if (result > 0) {
-      a.neg = 0;
-    } else if (++a.neg === 1) {
-      Object.assign(a, { firstLoss: v, firstLossBet: bet, firstLossPair: pairBefore });
-    } else {
-      // Deux -1 : arrêt, attente d'une reprise
-      a.mode = "wait";
-      a.wait = {
-        kind: a.firstLoss === v ? "block" : "alternance",
-        pairs: [a.trigPair, a.pair],
-        lastLoss: v,
-        blockValue: v,
-        after: [],
-        stopT: t,
-      };
-    }
-  } else if (a.mode === "wait") {
-    const w = a.wait;
-    const resume = (pair) => activateAlternance(a, pair, v);
-    const pairOf = (x, y) => w.pairs.find((p) => isPair(p, x, y));
-    if (w.kind === "alternance") {
-      // Seul le tirage suivant compte : il doit former une paire avec la 2e perte
-      const p = pairOf(w.lastLoss, v);
-      if (p) resume(p);
-      else a.mode = "idle";
-    } else if (!(w.after.length === 0 && v === w.blockValue)) {
-      // Fin du bloc des pertes : jusqu'à 3 tirages pour reprendre
-      w.after.push(v);
-      const n = w.after.length;
-      const p = n >= 2 ? pairOf(w.after[n - 2], v) : null;
-      if (n === 1 && v === a.firstLossBet) resume(a.firstLossPair);
-      else if (p) resume(p);
-      else if (n === 3) a.mode = "idle";
-    }
+    if (result > 0) a.neg = 0;
+    else if (++a.neg === 2) a.active = false;
   }
 
-  // Nouveau déclenchement (prioritaire sur une reprise en attente)
-  if (a.mode !== "active") {
+  if (!a.active) {
     const pair = alternanceTrigger(blocks);
-    if (pair) activateAlternance(a, pair, v);
+    if (pair) Object.assign(a, { active: true, pair, neg: 0, bet: partner(pair, v) });
   }
-  return { result, bet: a.mode === "active" ? a.bet : null };
+  return { result, bet: a.active ? a.bet : null };
 }
 
 // --- Dominantes ---
@@ -246,6 +211,9 @@ function stepDominance(d, ctx) {
 // On joue la suite du motif en boucle ; sur un -1 on reste sur ce qui devait
 // être joué, sauf 2-2-2 (on suit le tirage sorti) et (1-1-1), (1-1-1-1)
 // (l'ordre continue après le tirage sorti).
+// Reprise : le motif ressort en entier, depuis son 1er bloc, avec les mêmes
+// valeurs ; 2-2-2 : A A B B C (on joue le 2e C), ou A A B B A sur deux
+// valeurs (on joue le 2e A).
 const REPETITION_MOTIFS = [
   { lens: [1, 2], trigger: "full" },
   { lens: [2, 1], trigger: "full" },
@@ -313,13 +281,13 @@ function repetitionTrigger(blocks, motif) {
   if (motif.kind === "twos" && vals[0] === vals[2]) {
     // 2-2-2 sur deux valeurs (A A B B A A) : on joue B B, puis A A…
     const loop = expandLoop([2, 2], vals.slice(0, 2));
-    return { loop, pos: 2, kind: "pairs", reprise: { lens: [2, 2], vals: vals.slice(0, 2), pos: 0 } };
+    return { loop, pos: 2, kind: "pairs", reprise: { lens: [2, 2, 1], vals: [vals[0], vals[1], vals[0]], pos: 1 } };
   }
   const loop = expandLoop(motif.lens, vals);
   const kind = motif.kind || "standard";
   const reprise =
     kind === "twos"
-      ? { lens: [2, 2], vals: vals.slice(0, 2), pos: 4 }
+      ? { lens: [2, 2, 1], vals: vals.slice(0, 3), pos: 5 }
       : { lens: motif.lens, vals, pos: 0 };
   return { loop, pos: total % L, kind, reprise };
 }
@@ -406,8 +374,8 @@ function newFamilyState() {
   return {
     hist: [],
     blocks: [],
-    series: { active: false, neg: 0, bet: null },
-    alternance: { mode: "idle" },
+    series: { active: false, neg: 0, bet: null, wait: null },
+    alternance: { active: false, neg: 0, pair: null, bet: null },
     dominance: newDominanceState(),
     repetition: newRepetitionState(),
   };
