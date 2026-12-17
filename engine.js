@@ -2,12 +2,7 @@
 // répétitions) sur les quatre familles (colonne, ligne, tiers 1, tiers 2).
 // Spécification : docs/point-jp-2026-12-09.txt, ses réponses, et
 // docs/questions-jp-2026-12-10.txt ; cas réglés par défaut :
-// docs/a-transmettre-jp.txt. Dominantes et répétitions : règles de
-// docs/point-jp-2026-12-11.txt, corrigées par les réponses de JP dans
-// docs/Réponses - Etude numéros - nombre de tirages.txt (questions 1 à 10).
-//
-// Séries de séries et alternances sont désactivées pour l'instant
-// (ACTIVE_EVENTS) : leur code est gardé, elles ne jouent plus.
+// docs/a-transmettre-jp.txt.
 //
 // Pur calcul, sans DOM : chargé par index.html avant script.js, et par Node
 // pour les tests (module.exports en bas de fichier).
@@ -30,8 +25,6 @@ const TIERS_2 = [
 
 const FAMILIES = ["column", "line", "tiers1", "tiers2"];
 const EVENTS = ["series", "repetition", "dominance", "alternance"];
-// Événements joués par défaut ; les autres renvoient { result: null, bet: null }
-const ACTIVE_EVENTS = ["repetition", "dominance"];
 
 // Valeur (0, 1, 2) d'un numéro dans une famille. Le 0 appartient à la
 // colonne 1, à la ligne 1 et aux secteurs 0/14 et 2/7.
@@ -162,15 +155,11 @@ function stepAlternance(a, ctx) {
 }
 
 // --- Dominantes ---
-// 4/5, 4/6, 4/7, 5/9 (le 4/8 est supprimé, réponse 1) ; fenêtre commençant et
-// finissant par la valeur ; quatre autres valeurs d'affilée seulement si
-// elles sont identiques ; aucune suite hors dominante plus longue que le plus
-// long bloc de la dominante (réponse 1).
+// 4/5, 4/6, 4/7, 4/8, 5/9 ; fenêtre commençant et finissant par la valeur ;
+// quatre autres valeurs d'affilée seulement si elles sont identiques.
 // Un seul jeu joué à la fois ; chaque dominante compte ses propres -1, jouée
-// ou en attente. Reprise (réponses 2 et 3) : on laisse finir le bloc du 2e -1,
-// puis tirage suivant = la valeur, ou 2e et 3e tirages après ce bloc. Une
-// reprise reprend la main (réponse 4).
-const DOMINANCE_WINDOWS = [[5, 4], [6, 4], [7, 4], [9, 5]];
+// ou en attente. Reprise : tirage suivant = la valeur, ou 2e et 3e tirages.
+const DOMINANCE_WINDOWS = [[5, 4], [6, 4], [7, 4], [8, 4], [9, 5]];
 
 function dominanceTriggered(hist, t) {
   const a = hist[t];
@@ -180,21 +169,15 @@ function dominanceTriggered(hist, t) {
     if (w[0] !== a || w.filter((x) => x === a).length < min) return false;
     if (w.every((x) => x === a)) return false;
     let run = [];
-    let longestOther = 0;
-    let block = 0;
-    let longestBlock = 0;
     for (const x of w) {
       if (x !== a) {
         run.push(x);
-        block = 0;
         continue;
       }
       if (run.length >= 4 && new Set(run).size > 1) return false;
-      longestOther = Math.max(longestOther, run.length);
       run = [];
-      longestBlock = Math.max(longestBlock, ++block);
     }
-    return longestOther <= longestBlock;
+    return true;
   });
 }
 
@@ -219,7 +202,7 @@ function stepDominance(d, ctx) {
   d.values.forEach((s, a) => {
     if (s.status !== "active") return;
     if (v === a) s.neg = 0;
-    else if (++s.neg === 2) Object.assign(s, { status: "wait", neg: 0, stopT: t, blockValue: v, after: 0 });
+    else if (++s.neg === 2) Object.assign(s, { status: "wait", neg: 0, stopT: t });
   });
 
   if (d.played !== null && v !== d.played) {
@@ -227,11 +210,10 @@ function stepDominance(d, ctx) {
     if (won !== null) d.played = won;
   }
 
-  // Reprises : on attend la fin du bloc du 2e -1, puis k = 1, 2, 3 tirages
+  // Reprises
   d.values.forEach((s, a) => {
     if (s.status !== "wait" || t === s.stopT) return;
-    if (s.after === 0 && v === s.blockValue) return;
-    const k = ++s.after;
+    const k = t - s.stopT;
     if ((k === 1 || k === 3) && v === a) {
       Object.assign(s, { status: "active", neg: 0, actT: t });
       d.played = a;
@@ -262,12 +244,8 @@ function stepDominance(d, ctx) {
 // trigger "full" : à la fin du 2e motif ; "half" : à la moitié du 2e motif,
 // arrondie au-dessus ; "once" : 2-2-2, dès le 1er motif.
 // On joue la suite du motif en boucle ; sur un -1 on reste sur ce qui devait
-// être joué, sauf 2-2-2 et (1-1-1), (1-1-1-1) (l'ordre continue après le
-// tirage sorti). 2-2-2 : si le tirage sorti commence un doublon du motif, on
-// joue son 2e tirage, sinon on reste (réponses 7 et 8).
-// Deux répétitions qui démarrent ensemble : la première de la liste, le
-// 2-3-2 avant le 2-2-2 (réponse 9). Reprise : le motif ressort en entier,
-// depuis n'importe lequel de ses blocs (réponse 10) ; elle reprend la main.
+// être joué, sauf 2-2-2 (on suit le tirage sorti) et (1-1-1), (1-1-1-1)
+// (l'ordre continue après le tirage sorti).
 const REPETITION_MOTIFS = [
   { lens: [1, 2], trigger: "full" },
   { lens: [2, 1], trigger: "full" },
@@ -334,39 +312,25 @@ function repetitionTrigger(blocks, motif) {
   }
   if (motif.kind === "twos" && vals[0] === vals[2]) {
     // 2-2-2 sur deux valeurs (A A B B A A) : on joue B B, puis A A…
-    return { loop: expandLoop([2, 2], vals.slice(0, 2)), pos: 2, kind: "pairs" };
+    const loop = expandLoop([2, 2], vals.slice(0, 2));
+    return { loop, pos: 2, kind: "pairs", reprise: { lens: [2, 2], vals: vals.slice(0, 2), pos: 0 } };
   }
-  return { loop: expandLoop(motif.lens, vals), pos: total % L, kind: motif.kind || "standard" };
+  const loop = expandLoop(motif.lens, vals);
+  const kind = motif.kind || "standard";
+  const reprise =
+    kind === "twos"
+      ? { lens: [2, 2], vals: vals.slice(0, 2), pos: 4 }
+      : { lens: motif.lens, vals, pos: 0 };
+  return { loop, pos: total % L, kind, reprise };
 }
 
-// Motifs qui font reprendre un jeu arrêté : le motif en entier, depuis
-// n'importe lequel de ses blocs, et la position à jouer ensuite. 2-2-2 sur
-// trois valeurs : deux doublons de suite suffisent (A A B B -> on joue C C).
-function reprisePatterns(game) {
-  const blocks = [];
-  game.loop.forEach((x, i) => {
-    if (i > 0 && x === game.loop[i - 1]) blocks[blocks.length - 1].len++;
-    else blocks.push({ v: x, len: 1, start: i });
-  });
-  const n = game.kind === "twos" ? 2 : blocks.length;
-  return blocks.map((_, r) => {
-    const part = Array.from({ length: n }, (_, i) => blocks[(r + i) % blocks.length]);
-    return {
-      lens: part.map((b) => b.len),
-      vals: part.map((b) => b.v),
-      pos: blocks[(r + n) % blocks.length].start,
-    };
-  });
-}
-
-// Position après un -1 (v : tirage sorti, prev : tirage d'avant)
-function positionAfterLoss(game, v, prev) {
+// Position après un -1
+function positionAfterLoss(game, v) {
   const { loop, pos, kind } = game;
   const L = loop.length;
-  if (kind === "twos" || kind === "pairs") {
-    if (v === prev) return pos;
-    const i = loop.findIndex((x, j) => j % 2 === 0 && x === v);
-    return i < 0 ? pos : i + 1;
+  if (kind === "twos") {
+    const next = (Math.floor(pos / 2) + 1) % 3;
+    return loop[next * 2] === v ? next * 2 + 1 : pos;
   }
   if (kind === "sequence") {
     for (let d = 0; d < L; d++) {
@@ -380,12 +344,8 @@ function newRepetitionState() {
   return { games: [], waits: [], played: null };
 }
 
-// Une reprise reprend la main sur le jeu en cours (variante de la question 6
-// encore ouverte : false = le jeu en cours garde la main)
-const REPRISE_TAKES_OVER = true;
-
 function stepRepetition(r, ctx) {
-  const { v, t, hist, blocks } = ctx;
+  const { v, t, blocks } = ctx;
   const played = r.played;
   const result = played ? (v === played.loop[played.pos] ? 2 : -1) : null;
 
@@ -397,9 +357,9 @@ function stepRepetition(r, ctx) {
       if (g !== played) won.push(g);
       return true;
     }
-    g.pos = positionAfterLoss(g, v, hist[t - 1]);
+    g.pos = positionAfterLoss(g, v);
     if (++g.neg < 2) return true;
-    r.waits.push({ loop: g.loop, kind: g.kind, patterns: reprisePatterns(g), stopT: t });
+    r.waits.push({ ...g.reprise, loop: g.loop, kind: g.kind, stopT: t });
     return false;
   });
 
@@ -413,14 +373,12 @@ function stepRepetition(r, ctx) {
   // Reprises : le motif ressort en entier, avec les mêmes valeurs
   r.waits = r.waits.filter((w) => {
     if (t === w.stopT) return true;
-    const p = w.patterns.find((p) => {
-      const vals = matchBlocks(blocks, p.lens, p.lens.length);
-      return vals && vals.join("") === p.vals.join("");
-    });
-    if (!p) return true;
-    const game = { loop: w.loop, pos: p.pos, kind: w.kind, neg: 0, actT: t };
+    const vals = matchBlocks(blocks, w.lens, w.lens.length);
+    if (!vals || vals.join("") !== w.vals.join("")) return true;
+    const reprise = { lens: w.lens, vals: w.vals, pos: w.pos };
+    const game = { loop: w.loop, pos: w.pos, kind: w.kind, reprise, neg: 0, actT: t };
     r.games.push(game);
-    if (REPRISE_TAKES_OVER || !r.played || !r.games.includes(r.played)) r.played = game;
+    r.played = game;
     return false;
   });
 
@@ -444,10 +402,8 @@ function stepRepetition(r, ctx) {
 
 // --- Une famille ---
 
-// events : événements joués (par défaut ACTIVE_EVENTS)
-function newFamilyState(events = ACTIVE_EVENTS) {
+function newFamilyState() {
   return {
-    events,
     hist: [],
     blocks: [],
     series: { active: false, neg: 0, bet: null },
@@ -465,10 +421,12 @@ function stepFamily(state, v) {
   else state.blocks.push({ v, len: 1 });
 
   const ctx = { v, t, hist: state.hist, blocks: state.blocks };
-  const steps = { series: stepSeries, repetition: stepRepetition, dominance: stepDominance, alternance: stepAlternance };
-  return Object.fromEntries(
-    EVENTS.map((e) => [e, state.events.includes(e) ? steps[e](state[e], ctx) : { result: null, bet: null }])
-  );
+  return {
+    series: stepSeries(state.series, ctx),
+    repetition: stepRepetition(state.repetition, ctx),
+    dominance: stepDominance(state.dominance, ctx),
+    alternance: stepAlternance(state.alternance, ctx),
+  };
 }
 
 // Rejoue tous les tirages. results[i][family][event] = { result, bet } :
@@ -504,7 +462,6 @@ if (typeof module !== "undefined") {
   module.exports = {
     FAMILIES,
     EVENTS,
-    ACTIVE_EVENTS,
     familyValue,
     newFamilyState,
     stepFamily,
