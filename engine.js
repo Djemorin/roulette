@@ -116,11 +116,11 @@ function stepAlternance(a, ctx) {
 }
 
 // --- Dominantes ---
-// 4/5, 4/6, 4/7, 4/8, 5/9 ; fenêtre commençant et finissant par la valeur ;
+// 4/5 seule ; fenêtre commençant et finissant par la valeur (5 sur 5 compris) ;
 // quatre autres valeurs d'affilée seulement si elles sont identiques.
 // Un seul jeu joué à la fois ; chaque dominante compte ses propres -1, jouée
-// ou en attente. Reprise : tirage suivant = la valeur, ou 2e et 3e tirages.
-const DOMINANCE_WINDOWS = [[5, 4], [6, 4], [7, 4], [8, 4], [9, 5]];
+// ou en attente. Reprise : 1er ou 2e tirage après l'arrêt = la valeur.
+const DOMINANCE_WINDOWS = [[5, 4]];
 
 function dominanceTriggered(hist, t) {
   const a = hist[t];
@@ -128,7 +128,6 @@ function dominanceTriggered(hist, t) {
     if (t - size + 1 < 0) return false;
     const w = hist.slice(t - size + 1, t + 1);
     if (w[0] !== a || w.filter((x) => x === a).length < min) return false;
-    if (w.every((x) => x === a)) return false;
     let run = [];
     for (const x of w) {
       if (x !== a) {
@@ -174,7 +173,7 @@ function stepDominance(d, ctx) {
   d.values.forEach((s, a) => {
     if (s.status !== "wait" || t === s.stopT) return;
     const k = t - s.stopT;
-    if ((k === 1 || k === 3) && v === a) {
+    if ((k === 1 || k === 2) && v === a) {
       Object.assign(s, { status: "active", neg: 0, actT: t });
       d.played = a;
     } else if (k >= 2 && v !== a) {
